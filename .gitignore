@@ -1,0 +1,10 @@
+.env
+*.env
+.env.*
+node_modules/
+cache/
+renders/
+skills/openverse-sfx/library/*
+!skills/openverse-sfx/library/.gitkeep
+__pycache__/
+*.wav

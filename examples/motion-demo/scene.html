@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<style>html,body{margin:0;background:#000}canvas{display:block}</style></head>
+<body><canvas id="c"></canvas>
+<script>
+// Deterministic motion demo: every pixel is a pure function of t (seconds).
+const W = 1080, H = 1920, DUR = 9;
+const BG = '#0B0B0F', INK = '#F4F1EA', ACC = '#FF5A1F', ACC2 = '#FFB21F';
+const SANS = '"Segoe UI", Arial, sans-serif';
+const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const prog = (t, a, b) => clamp((t - a) / (b - a));
+const lerp = (a, b, k) => a + (b - a) * k;
+const eOutExpo = k => k >= 1 ? 1 : 1 - Math.pow(2, -10 * k);
+const eOutCubic = k => 1 - Math.pow(1 - k, 3);
+const eInCubic = k => k * k * k;
+const eInOut = k => k < .5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2;
+const eOutBack = k => { const c = 1.9; return 1 + (c + 1) * Math.pow(k - 1, 3) + c * Math.pow(k - 1, 2); };
+function rng(seed) { let s = seed >>> 0; return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }; }
+
+function font(w, px) { ctx.font = `${w} ${px}px ${SANS}`; }
+function rr(x, y, w, h, r) { ctx.beginPath(); ctx.roundRect(x, y, w, h, r); }
+
+function grain(t) {
+  const r = rng(Math.floor(t * 30) * 7919 + 13);
+  ctx.save(); ctx.globalAlpha = 0.06;
+  for (let i = 0; i < 1400; i++) { ctx.fillStyle = r() > .5 ? '#fff' : '#000'; ctx.fillRect(r() * W, r() * H, 2, 2); }
+  ctx.restore();
+}
+function vignette() {
+  const g = ctx.createRadialGradient(W / 2, H / 2, H * .25, W / 2, H / 2, H * .75);
+  g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,0,0.6)');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+}
+function glowBlob(x, y, r, col, a) {
+  const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+  g.addColorStop(0, col); g.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.save(); ctx.globalAlpha = a; ctx.fillStyle = g; ctx.fillRect(x - r, y - r, 2 * r, 2 * r); ctx.restore();
+}
+
+// ---------- S1: NOBODY / DREW / THIS. slams with orange echo trail ----------
+function slamWord(t, start, word, y, size) {
+  const k = prog(t, start, start + 0.32);
+  if (t < start) return;
+  const s = lerp(1.7, 1, eOutExpo(k));
+  const echo = 1 - eOutCubic(prog(t, start, start + 0.5));
+  font(900, size); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  for (let i = 5; i >= 1; i--) {
+    ctx.save(); ctx.globalAlpha = echo * (0.55 - i * 0.08);
+    ctx.translate(W / 2 + i * 16 * echo, y + i * 22 * echo); ctx.scale(s, s);
+    ctx.fillStyle = ACC; ctx.fillText(word, 0, 0); ctx.restore();
+  }
+  ctx.save(); ctx.globalAlpha = clamp(k * 4);
+  ctx.translate(W / 2, y); ctx.scale(s, s); ctx.fillStyle = INK; ctx.fillText(word, 0, 0); ctx.restore();
+}
+function s1(t) {
+  glowBlob(W / 2, 1500, 700 + 60 * Math.sin(t * 3), ACC, 0.22 + 0.1 * prog(t, 1.2, 1.4));
+  const out = eInCubic(prog(t, 2.0, 2.4));
+  ctx.save(); ctx.translate(-out * 1400, 0);
+  // motion-blur copies during the whip
+  const copies = out > 0 ? 6 : 1;
+  for (let c = copies - 1; c >= 0; c--) {
+    ctx.save(); ctx.globalAlpha = c === 0 ? 1 : 0.18; ctx.translate(c * 60 * out, 0);
+    font(300, 46); ctx.textAlign = 'center'; ctx.fillStyle = INK; ctx.globalAlpha *= prog(t, .05, .3) * 0.7;
+    ctx.fillText('a 9-second demo', W / 2, 560); ctx.globalAlpha = c === 0 ? 1 : 0.18;
+    slamWord(t, 0.05, 'NOBODY', 760, 210);
+    slamWord(t, 0.65, 'DREW', 980, 250);
+    slamWord(t, 1.25, 'THIS.', 1210, 250);
+    ctx.restore();
+  }
+  ctx.restore();
+  // underline that draws on after THIS.
+  const u = eOutCubic(prog(t, 1.45, 1.8)) * (1 - out);
+  ctx.fillStyle = ACC; ctx.fillRect(W / 2 - 300, 1345, 600 * u, 14);
+  // flash on THIS.
+  const f = 1 - prog(t, 1.25, 1.4);
+  if (t >= 1.25 && f > 0) { ctx.fillStyle = `rgba(255,240,225,${0.75 * f})`; ctx.fillRect(0, 0, W, H); }
+}
+
+// ---------- S2: 3D ring text orbiting "EVERY FRAME" ----------
+function s2(t) {
+  const lt = t - 2.4, inK = eOutExpo(prog(t, 2.4, 2.9)), outK = eInCubic(prog(t, 4.3, 4.6));
+  const cx = W / 2, cy = 960;
+  glowBlob(cx, cy, 520 * inK, ACC, 0.55 * (1 - outK));
+  glowBlob(cx, cy, 260 * inK, ACC2, 0.35 * (1 - outK));
+  const text = ' DRAWN IN CODE • DRAWN IN CODE • DRAWN IN CODE •';
+  const n = text.length, R = 440 * lerp(0.4, 1, inK) * (1 + outK * 1.5), rot = lt * 1.3, tilt = 0.4;
+  const chars = [];
+  for (let i = 0; i < n; i++) {
+    const a = -rot - (i / n) * Math.PI * 2;
+    chars.push({ ch: text[i], x: cx + R * Math.cos(a), y: cy + R * tilt * Math.sin(a) + 30, z: Math.sin(a), a });
+  }
+  const drawChars = front => {
+    for (const c of chars) {
+      if ((c.z > 0) !== front) continue;
+      const sc = lerp(0.55, 1.15, (c.z + 1) / 2);
+      ctx.save(); ctx.translate(c.x, c.y); ctx.scale(sc * Math.max(0.25, Math.abs(Math.sin(c.a + Math.PI / 2)) * 0.9 + 0.1), sc);
+      ctx.globalAlpha = (front ? 1 : 0.35) * inK * (1 - outK);
+      font(800, 64); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillStyle = front ? INK : ACC; ctx.fillText(c.ch, 0, 0); ctx.restore();
+    }
+  };
+  drawChars(false);
+  // center type: thin filler + heavy keyword
+  const ck = eOutBack(prog(t, 2.55, 2.95));
+  ctx.save(); ctx.translate(cx, cy - 40); ctx.scale(lerp(0.6, 1, ck) * (1 + outK * 3), lerp(0.6, 1, ck) * (1 + outK * 3));
+  ctx.globalAlpha = clamp(ck) * (1 - outK); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  font(200, 84); ctx.fillStyle = INK; ctx.fillText('every', 0, -95);
+  font(900, 170); ctx.fillStyle = INK; ctx.fillText('FRAME', 0, 40);
+  ctx.restore();
+  drawChars(true);
+  // particles
+  const r = rng(42);
+  for (let i = 0; i < 70; i++) {
+    const a0 = r() * Math.PI * 2, sp = 40 + r() * 160, ph = r();
+    const life = ((lt * 0.5 + ph) % 1);
+    const d = 120 + life * 700 * (0.5 + r());
+    ctx.globalAlpha = (1 - life) * 0.8 * inK * (1 - outK);
+    ctx.fillStyle = r() > 0.6 ? ACC2 : INK;
+    ctx.beginPath(); ctx.arc(cx + Math.cos(a0 + lt * 0.2) * d, cy + Math.sin(a0 + lt * 0.2) * d * 0.9, 2 + r() * 4 * (sp / 200), 0, 7); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+  // bottom caption
+  font(500, 44); ctx.textAlign = 'center'; ctx.fillStyle = INK;
+  ctx.globalAlpha = prog(t, 2.9, 3.2) * (1 - outK) * 0.85;
+  ctx.fillText('is a pure function of time', cx, 1440); ctx.globalAlpha = 1;
+}
+
+// ---------- S3: card stack shuffle -> 2x4 grid with 3D flips ----------
+const LABELS = ['TYPE', '3D', 'SFX', 'GLITCH', 'CAPTIONS', 'LOTTIE', 'GRADE', 'RENDER'];
+const CARD_COL = [['#FF5A1F', '#FF9A3D'], ['#2E7F95', '#A7DCE6'], ['#A35BC9', '#E3B8F3'], ['#E01E6A', '#FF7AA8'], ['#F7D21E', '#FFF08A'], ['#3CC9B0', '#B8F5E8'], ['#5B6CFF', '#B5BDFF'], ['#F4F1EA', '#FFFFFF']];
+function card(x, y, w, h, rotZ, flipX, idx, alpha) {
+  ctx.save(); ctx.translate(x, y); ctx.rotate(rotZ); ctx.scale(Math.max(0.02, Math.abs(flipX)), 1); ctx.globalAlpha = alpha;
+  ctx.shadowColor = 'rgba(0,0,0,0.5)'; ctx.shadowBlur = 30; ctx.shadowOffsetY = 14;
+  const back = flipX < 0;
+  const g = ctx.createLinearGradient(0, -h / 2, 0, h / 2);
+  if (back) { g.addColorStop(0, '#1E1E26'); g.addColorStop(1, '#14141A'); }
+  else { g.addColorStop(0, CARD_COL[idx][1]); g.addColorStop(1, CARD_COL[idx][0]); }
+  rr(-w / 2, -h / 2, w, h, 28); ctx.fillStyle = g; ctx.fill(); ctx.shadowColor = 'transparent';
+  ctx.lineWidth = 3; ctx.strokeStyle = back ? 'rgba(255,90,31,0.7)' : 'rgba(255,255,255,0.55)'; ctx.stroke();
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  if (back) { font(900, 70); ctx.fillStyle = ACC; ctx.fillText('{ }', 0, 0); }
+  else {
+    font(900, idx === 1 ? 120 : 52); ctx.fillStyle = idx === 7 ? BG : '#111';
+    ctx.fillText(LABELS[idx], 0, 10);
+    font(600, 26); ctx.globalAlpha *= 0.6; ctx.fillText('0' + (idx + 1), -w / 2 + 40, -h / 2 + 36);
+  }
+  ctx.restore();
+}
+function s3(t) {
+  const inK = eOutExpo(prog(t, 4.6, 5.0)), outK = eInCubic(prog(t, 6.55, 6.8));
+  // header
+  font(900, 120); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  const hk = eOutCubic(prog(t, 4.65, 5.0));
+  ctx.globalAlpha = hk * (1 - outK); ctx.fillStyle = INK; ctx.fillText('ONE SKILL.', W / 2, 400 - 40 * (1 - hk));
+  font(300, 46); ctx.globalAlpha = prog(t, 5.6, 5.9) * (1 - outK) * 0.8; ctx.fillText('eight crafts, zero templates', W / 2, 1530);
+  ctx.globalAlpha = 1;
+  const cw = 380, ch = 210, gx = [W / 2 - 205, W / 2 + 205], gy0 = 640, gdy = 235;
+  const spread = eInOut(prog(t, 5.35, 5.9));
+  for (let i = 7; i >= 0; i--) {
+    // stack position with beat shuffles (every 0.15s top card jumps)
+    const shuffle = Math.floor(clamp(t - 4.75, 0, 0.6) / 0.15);
+    const order = (i + shuffle) % 8;
+    const sx = W / 2 + Math.sin(order * 1.7) * 30, sy = 980 - order * 8 + (1 - inK) * 900;
+    const srot = (order - 3.5) * 0.06;
+    const tx = gx[i % 2], ty = gy0 + Math.floor(i / 2) * gdy;
+    const st = clamp((spread * 1.4) - i * 0.05); const se = eOutBack(st);
+    const x = lerp(sx, tx, se), y = lerp(sy, ty, se), rot = lerp(srot, 0, se);
+    const flip = Math.cos(Math.PI * (1 - eInOut(clamp(st * 1.2))));  // -1 (back) -> 1 (front)
+    const ox = outK * (i % 2 ? 1 : -1) * 900;
+    card(x + ox, y, cw * (1 - outK * 0.3), ch, rot, flip, i, inK);
+  }
+}
+
+// ---------- S4: glitch transition -> tracking-collapse logo lockup ----------
+function s4(t) {
+  const k = eInOut(prog(t, 6.85, 7.55));
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  glowBlob(W / 2, 1060, 600, ACC, 0.25 * prog(t, 7.5, 7.7));
+  // MOTION with collapsing letter spacing
+  const word = 'MOTION'; font(900, 190);
+  const sp = lerp(140, 6, k);
+  const widths = [...word].map(c => ctx.measureText(c).width);
+  const total = widths.reduce((a, b) => a + b, 0) + sp * (word.length - 1);
+  let x = W / 2 - total / 2;
+  ctx.globalAlpha = prog(t, 6.85, 7.05);
+  for (let i = 0; i < word.length; i++) {
+    const li = prog(t, 6.85 + i * 0.05, 7.15 + i * 0.05);
+    ctx.save(); ctx.translate(x + widths[i] / 2, 880 + (1 - eOutCubic(li)) * 60); ctx.globalAlpha = li;
+    ctx.fillStyle = INK; ctx.fillText(word[i], 0, 0); ctx.restore();
+    x += widths[i] + sp;
+  }
+  // DIRECTOR slides up in accent
+  const d = eOutExpo(prog(t, 7.55, 7.95));
+  ctx.save(); ctx.beginPath(); ctx.rect(0, 970, W, 160); ctx.clip();
+  font(300, 128); ctx.fillStyle = ACC; ctx.globalAlpha = 1; ctx.fillText('DIRECTOR', W / 2, 1050 + (1 - d) * 160); ctx.restore();
+  // underline + tagline
+  const u = eOutCubic(prog(t, 7.8, 8.2));
+  ctx.fillStyle = INK; ctx.fillRect(W / 2 - 330 * u, 1160, 660 * u, 6);
+  font(500, 40); ctx.globalAlpha = prog(t, 8.0, 8.3) * 0.8; ctx.fillStyle = INK;
+  ctx.fillText('100% drawn in code · no stock, no templates', W / 2, 1240); ctx.globalAlpha = 1;
+  // impact flash on DIRECTOR landing
+  const f = 1 - prog(t, 7.55, 7.7);
+  if (t >= 7.55 && f > 0) { ctx.fillStyle = `rgba(255,90,31,${0.35 * f})`; ctx.fillRect(0, 0, W, H); }
+}
+
+// RGB slice glitch over the whole canvas in a window
+function glitch(t, a, b) {
+  if (t < a || t > b) return;
+  const r = rng(Math.floor(t * 60) * 31 + 7), amt = Math.sin(Math.PI * prog(t, a, b));
+  const snap = ctx.getImageData(0, 0, W, H);
+  const off = document.createElement('canvas'); off.width = W; off.height = H; off.getContext('2d').putImageData(snap, 0, 0);
+  for (let i = 0; i < 14; i++) {
+    const y = r() * H, h = 20 + r() * 140, dx = (r() - .5) * 260 * amt;
+    ctx.drawImage(off, 0, y, W, h, dx, y, W, h);
+  }
+  ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.35 * amt;
+  ctx.drawImage(off, 14 * amt, 0); ctx.restore();
+  ctx.fillStyle = `rgba(255,90,31,${0.12 * amt})`; ctx.fillRect(0, r() * H, W, 8);
+}
+
+window.drawFrame = function (t, scale) {
+  if (cv.width !== Math.round(W * scale)) { cv.width = Math.round(W * scale); cv.height = Math.round(H * scale); }
+  ctx.setTransform(scale, 0, 0, scale, 0, 0);
+  ctx.globalAlpha = 1; ctx.fillStyle = BG; ctx.fillRect(0, 0, W, H);
+  if (t < 2.4) s1(t);
+  else if (t < 4.6) s2(t);
+  else if (t < 6.85) s3(t);
+  else s4(t);
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  glitch(t, 6.7, 6.95);
+  ctx.setTransform(scale, 0, 0, scale, 0, 0);
+  vignette(); grain(t);
+  // 1-frame black punctuation cuts
+  for (const c of [2.4, 4.6]) if (t >= c && t < c + 1 / 30) { ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H); }
+};
+window.DUR = DUR;
+</script></body></html>
